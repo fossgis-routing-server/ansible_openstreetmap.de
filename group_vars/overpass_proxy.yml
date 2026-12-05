@@ -1,0 +1,20 @@
+---
+# no hostnames to avoid resolving both ipv6 and ipv4 as separate upstreams
+overpass_proxy__backends:
+  - 65.109.112.52    # lambert
+  - 162.55.144.139   # gall
+
+# The first certificate is served by the proxy.
+overpass_proxy__acme_certificates:
+  - name: overpass
+    domains:
+      - hobo.openstreetmap.de
+    on_update:
+      - systemctl reload nginx
+  - name: munin
+    domains:
+      - "{{ munin__hostname | regex_replace(':.*', '') }}"
+    on_update:
+      - systemctl reload nginx
+
+overpass_proxy__worker_connections: 8192

@@ -1,0 +1,25 @@
+- name: Raise nginx connection limit
+  replace:
+    path: /etc/nginx/nginx.conf
+    regexp: '^(\s*worker_connections)\s+\d+;'
+    replace: '\1 {{ overpass_proxy__worker_connections }};'
+  notify: reload nginx
+
+- name: Raise nginx file descriptor limit
+  lineinfile:
+    path: /etc/nginx/nginx.conf
+    regexp: '^worker_rlimit_nofile\s'
+    line: "worker_rlimit_nofile {{ overpass_proxy__worker_connections * 2 }};"
+    insertafter: '^worker_processes'
+  notify: reload nginx
+
+# Needed by the CGI part of the munin site.
+- name: Install fcgiwrap
+  apt:
+    name: fcgiwrap
+
+- name: Enable nginx site
+  nginx_site:
+    site: 000-overpass-proxy
+    src: overpass_proxy_site.nginx.jinja
+  notify: reload nginx

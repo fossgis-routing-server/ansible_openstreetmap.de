@@ -1,0 +1,32 @@
+{# Used by the backends (overpass role) and the proxy (overpass_proxy role) #}
+# Clients that should run their own instance (406), maintained by hand in
+# /etc/nginx/blocked_user_agent.conf and /etc/nginx/blocked_referrer.conf.
+{{ block_map() }}
+
+# Clients that are refused completely (403).
+map $http_user_agent $overpass_forbidden_user_agent {
+    default                     0;
+    "~^VAI/"                    1;
+}
+
+# Clients that get an empty result instead of an error.
+map $http_user_agent $overpass_empty_result_user_agent {
+    default                     0;
+    "~PhotoGallery"             1;
+    "~Firefox/71"               1;
+}
+map $http_referer $overpass_empty_result_referer {
+    default                     0;
+    "~metrodreamin.com"         1;
+}
+
+map "$uri$http_origin$http_referer" $overpass_bare_interpreter_call {
+    default                     0;
+    "/api/interpreter"          1;
+}
+
+map "$overpass_bare_interpreter_call:$http_user_agent" $overpass_anonymous_query {
+    default                     0;
+    "1:"                        1;
+    "~^1:Mozilla/(?!.*QGIS)"    1;
+}

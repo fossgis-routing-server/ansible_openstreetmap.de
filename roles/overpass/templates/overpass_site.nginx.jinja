@@ -9,56 +9,23 @@ log_format overpass '[$time_local] runtime: $request_time, return size: $body_by
                     'completed: $request_completion, query string: $request_uri, '
                     'referer: $http_referer, user agent: $http_user_agent';
 
-# Clients that should run their own instance (406), maintained by hand in
-# /etc/nginx/blocked_user_agent.conf and /etc/nginx/blocked_referrer.conf.
-{{ block_map() }}
-
-# Clients that are refused completely (403).
-map $http_user_agent $overpass_forbidden_user_agent {
-    default                     0;
-    "~^VAI/"                    1;
-}
-
-# Clients that get an empty result instead of an error.
-map $http_user_agent $overpass_empty_result_user_agent {
-    default                     0;
-    "~PhotoGallery"             1;
-    "~Firefox/71"               1;
-}
-map $http_referer $overpass_empty_result_referer {
-    default                     0;
-    "~metrodreamin.com"         1;
-}
-
-map "$uri$http_origin$http_referer" $overpass_bare_interpreter_call {
-    default                     0;
-    "/api/interpreter"          1;
-}
-
-map "$overpass_bare_interpreter_call:$http_user_agent" $overpass_anonymous_query {
-    default                     0;
-    "1:"                        1;
-    "~^1:Mozilla/(?!.*QGIS)"    1;
-}
+{% include 'roles/overpass/templates/overpass_policy_http.nginx.jinja' %}
 
 {% call server(overpass__acme_certificates[0].domains, http='yes', https='overpass') -%}
 
-    error_page 429 @error_429;
-    error_page 502 @error_502;
-    error_page 504 @error_504;
-    # 418 is only used internally to get to the empty result.
-    error_page 418 = @empty_result;
+{% for proxy in overpass__trusted_proxies %}
+    set_real_ip_from {{ proxy }};
+{% endfor %}
+{% if overpass__trusted_proxies %}
+    real_ip_header X-Real-IP;
+{% endif %}
 
     access_log /var/log/nginx/overpass-access.log overpass;
     error_log  /var/log/nginx/overpass-error.log warn;
 
     disable_symlinks off;
 
-    if ($overpass_forbidden_user_agent) { return 403; }
-    if ($overpass_empty_result_referer) { return 418; }
-    if ($overpass_empty_result_user_agent) { return 418; }
-    {{ error_out_blocked('406') }}
-    if ($overpass_anonymous_query)      { return 406; }
+{% include 'roles/overpass/templates/overpass_policy_server.nginx.jinja' %}
 
     location / {
         root {{ overpass__basedir }}/site;
@@ -96,30 +63,6 @@ map "$overpass_bare_interpreter_call:$http_user_agent" $overpass_anonymous_query
         add_header Content-Type text/plain;
         expires -1;
         return 200 'OK';
-    }
-
-    location @empty_result {
-        default_type application/json;
-        add_header Access-Control-Allow-Origin * always;
-        return 200 '{"error": "You are permanently banned from overpass-api.de for overusing the service. Please install your own Overpass API or use a commercial service."}\n';
-    }
-
-    location @error_429 {
-        default_type text/plain;
-        add_header Access-Control-Allow-Origin * always;
-        return 429 "# 429 Too Many Requests\n\nThis Overpass API server is currently at capacity. All query workers are busy\nand the request queue is full.\n\n## What to do\n\nRetry your request using exponential backoff: wait a short interval, then retry.\nIf the request fails again, double the wait time and retry again.\n\n## For heavy or automated use\n\nThis public endpoint is intended for browser-based and human-operated tools.\nFor automated or high-volume use, run a local Overpass API instance:\n\nhttps://github.com/b1tw153/Overpass-API/blob/main/README.md\n";
-    }
-
-    location @error_504 {
-        default_type text/plain;
-        add_header Access-Control-Allow-Origin * always;
-        return 504 "# 504 Gateway Timeout\n\nThis Overpass API server enforces a maximum response time. Your request did not complete within that limit.\n\n## What to do\n\nIf your query set [timeout:X] to a value greater than that,\nsimplify your query and reduce the timeout.\n\nOtherwise the server was likely busy when your request arrived. Retry using\nexponential backoff: wait a short interval, then retry. If the request fails\nagain, double the wait time and retry again.\n\n## For heavy or automated use\n\nThis public endpoint is intended for browser-based and human-operated tools.\nFor automated or high-volume use, run a local Overpass API instance:\n\nhttps://github.com/b1tw153/Overpass-API/blob/main/README.md\n";
-    }
-
-    location @error_502 {
-        default_type text/plain;
-        add_header Access-Control-Allow-Origin * always;
-        return 502 "# 502 Gateway Timeout\n\nThis Overpass API server is currently at capacity. All query workers are busy\nand the request queue is full.\n\n## What to do\n\nRetry your request using exponential backoff: wait a short interval, then retry.\nIf the request fails again, double the wait time and retry again.\n\n## For heavy or automated use\n\nThis public endpoint is intended for browser-based and human-operated tools.\nFor automated or high-volume use, run a local Overpass API instance:\n\nhttps://github.com/b1tw153/Overpass-API/blob/main/README.md\n";
     }
 
 {% endcall %}

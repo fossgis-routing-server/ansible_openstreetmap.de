@@ -17,6 +17,10 @@ overpass__dispatcher_space: 25GB
 
 overpass__is_clone_origin: false
 
+overpass__trusted_proxies:
+  - 167.235.235.53
+  - 2a01:4f8:c014:b2c3::2
+
 # Number of fcgiwrap processes, i.e. how many API requests can be processed in parallel.
 overpass__fcgiwrap_workers: 80
 

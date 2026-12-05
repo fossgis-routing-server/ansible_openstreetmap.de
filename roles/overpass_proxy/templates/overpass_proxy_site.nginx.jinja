@@ -1,0 +1,83 @@
+upstream overpass_backend {
+    hash $binary_remote_addr consistent;
+{% for backend in overpass_proxy__backends %}
+    server {{ backend }}:443 max_fails=10 fail_timeout=3s;
+{% endfor %}
+}
+
+# limit non-browsers by UA
+map $http_user_agent $overpass_limit_client {
+    default     $http_user_agent;
+    "~^Mozilla" "";
+}
+
+limit_req_zone $binary_remote_addr    zone=overpass_ip:10m       rate=4r/m;
+limit_req_zone $overpass_limit_client zone=overpass_client:20m   rate=8r/m;
+limit_req_zone $binary_remote_addr    zone=overpass_quota:64m    rate=1r/m;
+limit_req_zone $binary_remote_addr    zone=overpass_harmless:10m rate=1000r/m;
+
+limit_conn_zone $binary_remote_addr                   zone=overpass_ip_conn:10m;
+limit_conn_zone "$binary_remote_addr$http_user_agent" zone=overpass_ip_ua_conn:20m;
+
+limit_req_status 429;
+limit_conn_status 429;
+
+{% include 'roles/overpass/templates/overpass_policy_http.nginx.jinja' %}
+
+log_format overpass '[$time_local] runtime: $request_time, return size: $body_bytes_sent, '
+                    'gzip ratio: $gzip_ratio, status: $status, remote host: $remote_addr, '
+                    'completed: $request_completion, query string: $request_uri, '
+                    'referer: $http_referer, user agent: $http_user_agent';
+
+log_format overpass_metrics '[$time_local] $host rl=$request_length urt="$upstream_response_time" rt=$request_time '
+                            'bbs=$body_bytes_sent s=$status us="$upstream_status" ph="$upstream_addr" '
+                            'lr="$limit_req_status" lc="$limit_conn_status" uri="$uri" sp="$server_protocol" '
+                            'gz="$sent_http_content_encoding" l="$http_accept_language" ua="$http_user_agent"';
+
+{% call server(overpass_proxy__acme_certificates[0].domains, http='yes', https='overpass') -%}
+
+    access_log /var/log/nginx/overpass-access.log overpass;
+    access_log /var/log/nginx/overpass-metrics.log overpass_metrics;
+    error_log  /var/log/nginx/overpass-error.log warn;
+
+    # Shared with the backends. Run before the rate limits, so blocked requests do not use up any quota.
+{% include 'roles/overpass/templates/overpass_policy_server.nginx.jinja' %}
+
+    proxy_http_version 1.1;
+    # Locations must not set proxy_set_header, or these are not inherited.
+    proxy_set_header Connection "";
+    proxy_set_header Host $host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    proxy_next_upstream error timeout http_502 non_idempotent;
+    proxy_next_upstream_tries 2;
+
+    proxy_connect_timeout 2s;
+    proxy_send_timeout 60s;
+    proxy_read_timeout 86400s;
+    proxy_buffering off;
+    send_timeout 15s;
+    client_body_timeout 15s;
+
+    location ~ ^/api/(status|timestamp|kill_my_queries|augmented_diff_status)$ {
+        limit_req zone=overpass_harmless burst=100 nodelay;
+        proxy_pass https://overpass_backend;
+    }
+
+    location /api/ {
+        limit_req zone=overpass_client burst=6 nodelay;
+        limit_req zone=overpass_ip burst=12 nodelay;
+        limit_req zone=overpass_quota burst=100 nodelay;
+        limit_conn overpass_ip_conn 3;
+        limit_conn overpass_ip_ua_conn 2;
+
+        proxy_pass https://overpass_backend;
+    }
+
+    location / {
+        limit_req zone=overpass_harmless burst=100 nodelay;
+        proxy_pass https://overpass_backend;
+    }
+
+{% endcall %}

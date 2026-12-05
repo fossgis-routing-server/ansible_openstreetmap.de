@@ -98,6 +98,11 @@
   tags: overpass
   roles:
     - role: overpass
+- hosts: overpass_proxy
+  become: yes
+  tags: overpass_proxy
+  roles:
+    - role: overpass_proxy
 - hosts: overpass_dev
   become: yes
   tags: overpass_dev
