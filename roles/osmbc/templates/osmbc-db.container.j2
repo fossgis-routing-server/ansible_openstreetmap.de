@@ -1,0 +1,31 @@
+# {{ ansible_managed }}
+[Unit]
+Description=OSMBC database (PostgreSQL)
+
+[Container]
+ContainerName=osmbc-db
+Image=docker.io/library/postgres:{{ osmbc__postgres_version }}
+Network=osmbc.network
+# no PublishPort: reachable only inside the network, as host name osmbc-db
+Environment=POSTGRES_USER=osmbc
+Environment=POSTGRES_DB=osmbc
+Secret=osmbc-db-password,type=env,target=POSTGRES_PASSWORD
+# Run as the image's postgres user (uid 999) from the start: :U then hands
+# the folder to postgres. Without User=, :U gives it to the container's
+# root on every start, the entrypoint switches to postgres afterwards and
+# can't enter the 0700 folder ("mkdir: cannot create directory
+# '/var/lib/postgresql': Permission denied").
+User=postgres
+# postgres 18+: data below /var/lib/postgresql/<major>/docker
+Volume={{ osmbc__db_dir }}:/var/lib/postgresql:U
+HealthCmd=pg_isready -U osmbc -d osmbc
+HealthInterval=10s
+# "started" only once the check passes, so osmbc.service waits for it
+Notify=healthy
+
+[Service]
+Restart=always
+TimeoutStopSec=90
+
+[Install]
+WantedBy=default.target

@@ -1,5 +1,13 @@
+---
+# Quadlet units run in the user manager of osmbc__user (see tasks/user.yml
+# for osmbc_uid and the XDG_RUNTIME_DIR the user scope needs).
 - name: Restart OSMBC
   ansible.builtin.systemd_service:
-      name: osmbc
+      name: osmbc.service
+      scope: user
       state: restarted
       daemon_reload: true
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"

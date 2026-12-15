@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Deploy the OSMBC Quadlet units
+  ansible.builtin.template:
+      src: "{{ item }}.j2"
+      dest: "/etc/containers/systemd/users/{{ osmbc_uid }}/{{ item }}"
+      owner: root
+      group: root
+      mode: "0644"
+  loop:
+      - osmbc.network
+      - osmbc-db.container
+      - osmbc.container
+      - osmbc-backup.container
+  register: osmbc_quadlets
+
+# A plain systemd timer: Quadlet doesn't read timers.
+- name: Deploy the OSMBC backup timer
+  ansible.builtin.template:
+      src: osmbc-backup.timer.j2
+      dest: "{{ osmbc__home }}/.config/systemd/user/osmbc-backup.timer"
+      owner: "{{ osmbc__user }}"
+      group: "{{ osmbc__user }}"
+      mode: "0644"
+  register: osmbc_timer
+
+- name: Reload the user manager (Quadlet generates the services)
+  ansible.builtin.systemd_service:
+      scope: user
+      daemon_reload: true
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  when: osmbc_quadlets.changed or osmbc_timer.changed
+
+# osmbc.container holds the image tag, so a new version also changes it.
+- name: Restart OSMBC when its unit changed
+  ansible.builtin.debug:
+      msg: "osmbc.container changed, OSMBC restarts at the end"
+  changed_when: true
+  notify: Restart OSMBC
+  when: osmbc_quadlets.results | selectattr('item', 'equalto', 'osmbc.container') | selectattr('changed') | list | length > 0

@@ -1,106 +1,138 @@
 # SPDX-License-Identifier: MIT
-# DRAFT for the FOSSGIS Ansible repository - untested, see README.md
+# DRAFT for the FOSSGIS Ansible repository - see README.md
 ---
-# Release to install: a git tag of https://github.com/TheFive/osmbc.
-# Tags are plain version numbers (no "v"); every release since 4.6.0 also
-# has a GitHub Release, so Renovate's github-releases datasource can bump it.
-osmbc__version: "4.6.0"
+# --- Versions (Renovate) -------------------------------------------------
+# OSMBC release = git tag of https://github.com/TheFive/osmbc (plain version
+# number, no "v"); every tag has a GitHub Release. The image is built from
+# this tag on the server, no registry involved.
+# renovate: datasource=github-releases depName=TheFive/osmbc
+osmbc__version: "4.14.0"
 osmbc__repo: "https://github.com/TheFive/osmbc.git"
 
-# OSMBC needs Node.js 22 or newer (checked at start). Debian Trixie ships
-# Node.js 20, so tasks/nodejs.yml adds the NodeSource repository.
-osmbc__nodejs_major: 22
+# PostgreSQL image of the database and backup container. Renovate may raise
+# the minor version; a new major needs dump + restore (see README), so
+# renovate.json must not propose majors for it.
+# renovate: datasource=docker depName=docker.io/library/postgres
+osmbc__postgres_version: "18.7"
 
-# System user, owns the code and the runtime data. Its home holds the npm
-# cache used by `npm ci`.
+# --- User and folders ----------------------------------------------------
+# Rootless Podman: everything runs as this ordinary user (not a system
+# user: only ordinary users get /etc/subuid + /etc/subgid ranges from
+# useradd, which rootless containers need).
 osmbc__user: "osmbc"
 osmbc__home: "/srv/osmbc"
+# technical config, written by Ansible (root:osmbc 0640, contains secrets)
+osmbc__config_dir: "{{ osmbc__home }}/config"
+# runtime data of the app (cache, public profiles, mail/export log)
+osmbc__data_dir: "{{ osmbc__home }}/data"
+# PostgreSQL's files - never copy them as backup, use the dumps
+osmbc__db_dir: "{{ osmbc__home }}/db"
+# daily dumps; this folder and osmbc__config_dir are what the server
+# backup has to pick up
+osmbc__backup_dir: "/var/backups/osmbc"
+osmbc__backup_keep_days: 14
+# 02:30, half an hour after the mattermost backup
+osmbc__backup_time: "*-*-* 02:30:00"
 
-# Code, config and data are kept apart (supported since OSMBC 4.6.0):
-# - app dir: git checkout, read-only for the running service (see
-#   ProtectSystem in the systemd unit)
-# - config dir: technical config, written by Ansible
-# - data dir: editorial config, caches, public profiles
-# - log dir: mail log and export log
-osmbc__app_dir: "{{ osmbc__home }}/app"
-osmbc__config_dir: "/etc/osmbc"
-osmbc__data_dir: "/var/lib/osmbc"
-osmbc__log_dir: "/var/log/osmbc"
-
-# Local port nginx forwards to. 8087 = the port on the old server.
+# --- Network ---------------------------------------------------------------
+# Port on 127.0.0.1 of the host that nginx forwards to. 8087 = old server.
 osmbc__port: "8087"
-
-# Test phase: only osmbc2.openstreetmap.de (already in DNS and in the
-# "osmbc" certificate). At the switch, add osmbc.openstreetmap.de here, to
-# the "osmbc" certificate in group_vars/weeklyosm.yml and to DNS.
 osmbc__domains:
   - "osmbc2.openstreetmap.de"
-# Public URL OSMBC uses for links, mails and the OAuth callback. At the
-# switch: https://osmbc.openstreetmap.de
 osmbc__url: "https://{{ osmbc__domains[0] }}"
-# Path prefix. Production runs directly under / (old server: htmlroot "").
 osmbc__htmlroot: ""
-# Name of the ACME certificate (see the nginx macro server(..., https=...)).
 osmbc__certificate: "osmbc"
-# Fixed nginx site name, so changing osmbc__domains doesn't leave an old
-# site file behind.
 osmbc__nginx_site: "osmbc"
 
-# Time zone of the OSMBC process. The automatic workflow (e.g. "translate
-# on Thursday 20:00") runs in this zone. Must match the old server:
-# check there with `timedatectl` before the switch.
+# Time zone of the OSMBC process; the automatic workflow ("translate on
+# Thursday 20:00") plans in it. Keep the old server's (timedatectl there).
 osmbc__timezone: "Europe/Berlin"
 
-# Database (local PostgreSQL from the postgresql role).
-osmbc__db_name: "osmbc"
-osmbc__db_user: "osmbc"
-# osmbc__db_password: in private/
+# --- First installation ------------------------------------------------------
+# Only for a NEW instance: OSM user name that gets full access when the
+# role finds an empty database. Leave empty when moving: then the role
+# stops at the empty database and asks for the dump to be restored first.
+osmbc__init_admin_user: ""
 
-# Session cookie name. Keep the value of the old server, then logged-in
-# users stay logged in across the switch (sessions are in the database).
+# --- Configuration (non-secret) ----------------------------------------------
 osmbc__session_name: "osmbc"
-# osmbc__session_secret: in private/ (take the old server's value, else
-# all users have to log in again once)
-
-# Login via OSM OAuth 2. One OSM OAuth application can have several
-# redirect URLs: add <osmbc__url>/auth/openstreetmap_oauth20/callback for
-# osmbc2 to the existing application instead of creating a new one.
-# osmbc__oauth_client_id: in private/
-# osmbc__oauth_client_secret: in private/
-
-# Automatic workflow (auto edit/translate/close). false = the scheduler
-# doesn't run. MUST stay false during the test phase: the test instance
-# runs on a copy of the production data while the old server still works,
-# so it would translate/close blogs twice. Set true at the switch.
+# false during the test phase (copy of production data while the old
+# server still runs): no automatic translate/close. true at the switch.
 osmbc__transition_enabled: false
+osmbc__deepl_url: "https://api-free.deepl.com/v2/translate"
+osmbc__deepl_usage_url: "https://api-free.deepl.com/v2/usage"
+osmbc__limit_values:
+  limitWindowsMs: 60000
+  limitMaxCount: 1000
+  trustProxy: 1
 
-# Mail. Empty = OSMBC only writes the mail log, sends nothing. Keep empty
-# during the test phase (else editors get every notification twice).
-# At the switch: SMTP settings (nodemailer transport options) from private/.
-osmbc__smtp: {}
+# --- Settings OSMBC requires (it refuses to start without them) ------------
+# No default: take them from the old server's config.production.yaml. The
+# role stops and names every one that is still empty.
+osmbc__app_name: "OSMBC" # AppName: page titles, mail sender name
+osmbc__feature_image_base_url: "https://weeklyosm.eu" # "Feature Image Base URL", e.g. https://weeklyosm.eu
+osmbc__media_folder: # "media folder": { local: ..., remote: ..., "externally mirrored": ... }
+  local: /wp-content
+  remote: https://weeklyosm.eu/
+  externally mirrored: true
 
-# Mattermost webhooks (`slack`, `slacktool` in the OSMBC config). The URLs
-# contain secrets -> private/. Empty during the test phase, same reason as
-# osmbc__smtp.
-osmbc__slack: {}
+# With a default; take the old value if it differs. User-Agent: sent when
+# OSMBC loads external pages (link check, titles); some sites answer
+# unknown agents with 403, so a changed value can change link results.
+osmbc__user_agent: "OSMBC/{{ osmbc__version }} (+{{ osmbc__url }})"
+osmbc__log_info_template: >-
+  :OSMUser [:date[clf]] ':method :url HTTP/:http-version' :status
+  :res[content-length] ':referrer' ':user-agent' [:response-time]
+osmbc__maillog_prefix: "maillog%DATE%.log"
+osmbc__maillog_dateformat: "YYYY-MM-DD"
+
+# Remaining technical keys of the old server's config, taken over 1:1
+# (EmailSender, cookieMaxAge, style, MattermostUserNotification,
+# CalendarPlaceCache, ...). Must not repeat a key the template sets itself
+# (see templates/config.production.yaml.j2): OSMBC refuses duplicate keys,
+# the role stops on them.
+osmbc__extra_config:
+  cookieMaxAge: 365
+  # url: https://osmbc.openstreetmap.de # --> osmbc.domains !
+  style: /stylesheets/style.css
+
+  HelpBotConfig:
+    model: claude-haiku-5-5
+    effort: medium
+    logDirectory: /srv/osmbc/helpbot-log
+
+  wiki:
+    directory: /srv/osmbc/wiki
+
+# The editorial config (config.editorial.yaml in osmbc__config_dir:
+# languages, export profiles, workflow rules) is not managed here: the
+# editors keep it on the server, the backup job saves it with each dump,
+# it is restored like the database (README "Moving").
+
+# --- Secrets: set in private/ -------------------------------------------------
+# osmbc__db_password          required: choose a new random value yourself
+#                             (e.g. openssl rand -hex 32), used only between
+#                             the containers; the role does not generate it
+# osmbc__session_secret       SessionSecret of the old server (else everybody logs in again)
+# osmbc__oauth_client_id      auth.openstreetmap_oauth20.clientID
+# osmbc__oauth_client_secret  auth.openstreetmap_oauth20.clientSecret
+# osmbc__deepl_auth_key       DeeplProConfig.authKey
+# osmbc__anthropic_api_key    FirstDraftConfig.apiKey (Claude)
+# osmbc__api_keys             apiKeys: map key -> user/description (blog sync, API users)
+# osmbc__slacktool            slacktool: Mattermost incoming webhooks, name -> URL,
+#                             e.g. { mattermost: "https://<server>/hooks/<id>" };
+#                             the names are the "team" values of the admin
+#                             config slacknotification (take the old block 1:1)
+# osmbc__smtp                 SMTP: options of nodemailer's createTransport, e.g.
+#                             { host: ..., port: 465, secure: true,
+#                               auth: { user: ..., pass: ... } }; {} = mails
+#                             only go to the mail log (take the old block 1:1)
+# There is no osmbc__slack: OSMBC 4.14.0 and later refuse to start when the
+# config holds a "slack" block (Mattermost collecting was removed).
+# Empty defaults = feature off. During the test phase keep slacktool and
+# smtp empty (else editors get every message twice).
+osmbc__deepl_auth_key: ""
+osmbc__anthropic_api_key: ""
+osmbc__api_keys: {}
 osmbc__slacktool: {}
-
-# Optional second file with the editorial settings (languages, export
-# profiles, workflow rules). Maintained by the OSMBC team, not by Ansible:
-# the role copies it only if it doesn't exist yet. Path on the Ansible
-# control node, e.g. a file in private/; leave empty to put the file on
-# the server by hand.
-osmbc__editorial_config_src: ""
-
-# All other technical keys of the production config (AppName, apiKeys,
-# DeeplProConfig, "media folder", FirstDraftConfig.apiKey, ...). Take them
-# from the technical file the OSMBC team creates with
-# `tools/split-config.mjs`; secrets among them belong to private/.
-# Rendered as YAML into config.production.yaml. Don't repeat keys the
-# template already sets (postgres, auth, Transition, SMTP, ...): OSMBC
-# refuses a config with duplicate keys.
-osmbc__extra_config: {}
-
-# Backup (optional, see tasks/main.yml).
-osmbc__backup_dir: "/var/backups/osmbc"
-osmbc__backup_keep: 7
+osmbc__smtp: {}

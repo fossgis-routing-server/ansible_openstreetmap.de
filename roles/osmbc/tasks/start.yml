@@ -1,0 +1,22 @@
+# SPDX-License-Identifier: MIT
+---
+- name: Start OSMBC
+  ansible.builtin.systemd_service:
+      name: osmbc.service
+      scope: user
+      state: started
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+
+- name: Enable and start the OSMBC backup timer
+  ansible.builtin.systemd_service:
+      name: osmbc-backup.timer
+      scope: user
+      state: started
+      enabled: true
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"

@@ -1,0 +1,26 @@
+# {{ ansible_managed }}
+# Started by osmbc-backup.timer (and by the role before an update).
+[Unit]
+Description=OSMBC database backup
+Requires=osmbc-db.service
+After=osmbc-db.service
+
+[Container]
+ContainerName=osmbc-backup
+# same image as the database: pg_dump must not be older than the server
+Image=docker.io/library/postgres:{{ osmbc__postgres_version }}
+Network=osmbc.network
+Environment=TZ={{ osmbc__timezone }}
+Secret=osmbc-db-password,type=env,target=PGPASSWORD
+# host user osmbc = image user postgres (uid 999): dumps belong to osmbc
+UserNS=keep-id:uid=999,gid=999
+Volume={{ osmbc__backup_dir }}:/backup
+# for the copy of the editorial config (kept by the editors on the server,
+# so it is data like the database: backed up with the same time stamp)
+Volume={{ osmbc__config_dir }}:/config:ro
+# %% / $$ = literal % / $ in systemd units
+Exec=sh -c 'set -e; t=$$(date +%%Y-%%m-%%d_%%H%%M); if [ -f /config/config.editorial.yaml ]; then cp /config/config.editorial.yaml /backup/config.editorial-$$t.yaml; fi; f=/backup/osmbc-$$t.dump; pg_dump -h osmbc-db -U osmbc -Fc -f "$$f.part" osmbc; mv "$$f.part" "$$f"; find /backup -name "osmbc-*.dump" -mtime +{{ osmbc__backup_keep_days }} -delete; find /backup -name "config.editorial-*.yaml" -mtime +{{ osmbc__backup_keep_days }} -delete'
+
+[Service]
+# no Restart, no RemainAfterExit: the timer must be able to start it again
+Type=oneshot
