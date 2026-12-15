@@ -1,0 +1,124 @@
+# SPDX-License-Identifier: MIT
+---
+# OSMBC stops at the first missing value; name them all at once instead.
+- name: Stop if required settings are missing
+  ansible.builtin.fail:
+      msg: >-
+          Set these variables (values of the old server's
+          config.production.yaml, secrets in private/):
+          {{ osmbc_missing | join(', ') }}
+  vars:
+      osmbc_required:
+          osmbc__session_secret: "{{ osmbc__session_secret | default('') }}"
+          osmbc__oauth_client_id: "{{ osmbc__oauth_client_id | default('') }}"
+          osmbc__oauth_client_secret: "{{ osmbc__oauth_client_secret | default('') }}"
+          osmbc__app_name: "{{ osmbc__app_name }}"
+          osmbc__feature_image_base_url: "{{ osmbc__feature_image_base_url }}"
+          osmbc__media_folder: "{{ osmbc__media_folder }}"
+          osmbc__user_agent: "{{ osmbc__user_agent }}"
+          osmbc__log_info_template: "{{ osmbc__log_info_template }}"
+          osmbc__maillog_prefix: "{{ osmbc__maillog_prefix }}"
+          osmbc__maillog_dateformat: "{{ osmbc__maillog_dateformat }}"
+      osmbc_missing: "{{ osmbc_required | dict2items | rejectattr('value') | map(attribute='key') | list }}"
+  when: osmbc_missing | length > 0
+
+# The template writes these keys itself; OSMBC refuses a key given twice.
+# slack: OSMBC 4.14.0 and later refuse to start when the config holds it.
+- name: Stop if osmbc__extra_config repeats a key of the template
+  ansible.builtin.fail:
+      msg: >-
+          Remove from osmbc__extra_config: {{ osmbc_duplicates | join(', ') }}
+          (set by the role's own variables; slack is no longer allowed).
+  vars:
+      osmbc_template_keys:
+          - serverport
+          - serverhostname
+          - url
+          - htmlroot
+          - editorial_config
+          - postgres
+          - cache_directory
+          - profile_directory
+          - maillog_directory
+          - exportlog_directory
+          - maillog_prefix
+          - maillog_dateformat
+          - AppName
+          - User-Agent
+          - logInfoTemplate
+          - Feature Image Base URL
+          - media folder
+          - SessionName
+          - SessionSecret
+          - auth
+          - limitValues
+          - Transition
+          - DeeplProConfig
+          - FirstDraftConfig
+          - apiKeys
+          - SMTP
+          - slacktool
+          - slack
+      osmbc_duplicates: "{{ osmbc__extra_config.keys() | list | intersect(osmbc_template_keys) }}"
+  when: osmbc_duplicates | length > 0
+
+- name: Deploy OSMBC technical config
+  ansible.builtin.template:
+      src: config.production.yaml.j2
+      dest: "{{ osmbc__config_dir }}/config.production.yaml"
+      owner: root
+      group: "{{ osmbc__user }}"
+      mode: "0640"
+  notify: Restart OSMBC
+
+# The editorial config is data, not configuration management: kept by the
+# editors on the server, backed up with each dump, restored with it. The
+# role only checks it is there.
+- name: Check for the OSMBC editorial config
+  ansible.builtin.stat:
+      path: "{{ osmbc__config_dir }}/config.editorial.yaml"
+  register: osmbc_editorial
+
+- name: Stop if the editorial config is missing
+  ansible.builtin.fail:
+      msg: >-
+          {{ osmbc__config_dir }}/config.editorial.yaml is missing (OSMBC does
+          not start without it). Restore it like the database: from the old
+          server (/srv/osmbc/config.editorial.yaml) or from
+          {{ osmbc__backup_dir }}/config.editorial-<time>.yaml next to the
+          dump; owner root, group {{ osmbc__user }}, mode 0640.
+  when: not osmbc_editorial.stat.exists
+
+# Stored in the user's Podman, used by the database, app and backup
+# containers. Created once; changing it later also needs ALTER USER in
+# the database.
+- name: Check for the database password secret
+  ansible.builtin.command: podman secret exists osmbc-db-password
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  register: osmbc_secret
+  changed_when: false
+  failed_when: osmbc_secret.rc not in [0, 1]
+
+- name: Stop if no database password is set
+  ansible.builtin.fail:
+      msg: >-
+          Set osmbc__db_password in private/: a new random value of your
+          choice (e.g. openssl rand -hex 32). The role does not generate it;
+          it is used only between the OSMBC containers.
+  when: osmbc_secret.rc == 1 and (osmbc__db_password | default('') | length == 0)
+
+- name: Create the database password secret
+  ansible.builtin.command:
+      cmd: podman secret create osmbc-db-password -
+      stdin: "{{ osmbc__db_password }}"
+      stdin_add_newline: false
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  no_log: true
+  when: osmbc_secret.rc == 1
+  changed_when: true

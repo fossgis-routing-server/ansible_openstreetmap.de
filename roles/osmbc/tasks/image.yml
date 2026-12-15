@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+---
+# The image is built from the release tag straight from GitHub (no
+# checkout, no registry). A tag is built only once; older images stay for
+# going back (podman image rm by hand).
+- name: Check for the OSMBC image {{ osmbc__version }}
+  ansible.builtin.command: "podman image exists localhost/osmbc:{{ osmbc__version }}"
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  register: osmbc_image
+  changed_when: false
+  failed_when: osmbc_image.rc not in [0, 1]
+
+- name: Build the OSMBC image {{ osmbc__version }}
+  ansible.builtin.command:
+      cmd: >-
+          podman build --pull=newer -t localhost/osmbc:{{ osmbc__version }}
+          {{ osmbc__repo }}#{{ osmbc__version }}
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  when: osmbc_image.rc == 1
+  register: osmbc_image_build
+  changed_when: true
+  notify: Restart OSMBC

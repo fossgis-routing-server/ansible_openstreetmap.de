@@ -1,10 +1,9 @@
+# {{ ansible_managed }}
 [Unit]
-Description=Daily OSMBC Backup
+Description=Daily OSMBC database backup
 
 [Timer]
-# 02:30, half an hour after the mattermost backup (02:00), so the two
-# dumps don't run at the same time.
-OnCalendar=*-*-* 02:30:00
+OnCalendar={{ osmbc__backup_time }}
 Persistent=true
 
 [Install]

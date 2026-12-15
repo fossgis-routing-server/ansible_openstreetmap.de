@@ -1,0 +1,24 @@
+# {{ ansible_managed }}
+[Unit]
+Description=OSMBC
+Requires=osmbc-db.service
+After=osmbc-db.service
+
+[Container]
+ContainerName=osmbc
+Image=localhost/osmbc:{{ osmbc__version }}
+Network=osmbc.network
+PublishPort=127.0.0.1:{{ osmbc__port }}:3000
+Environment=TZ={{ osmbc__timezone }}
+# overrides postgres.password, the config holds no database password
+Secret=osmbc-db-password,type=env,target=POSTGRES_PASSWORD
+# host user osmbc = image user node (uid 1000)
+UserNS=keep-id:uid=1000,gid=1000
+Volume={{ osmbc__config_dir }}:/config:ro
+Volume={{ osmbc__data_dir }}:/data
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target

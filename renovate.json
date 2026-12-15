@@ -1,7 +1,7 @@
 {
     "$schema": "https://docs.renovatebot.com/renovate-schema.json",
     "extends": [
-        "config:base"
+        "config:recommended"
     ],
     "enabledManagers": [
         "custom.regex"
@@ -9,49 +9,68 @@
     "customManagers": [
         {
             "customType": "regex",
-            "fileMatch": [
-                "^roles/mattermost/defaults/main\\.yml$"
+            "managerFilePatterns": [
+                "(^|/)roles/mattermost/defaults/main\\.yml$"
             ],
             "matchStrings": [
-                "mattermost__version:\\s*[\"']?(?<currentValue>[\\d\\.]+)[ \"']?"
+                "mattermost__version:\\s*[\"']?(?<currentValue>[\\d.]+)[\"']?"
             ],
             "datasourceTemplate": "github-releases",
             "depNameTemplate": "mattermost/mattermost-server"
         },
         {
             "customType": "regex",
-            "fileMatch": [
-                "^roles/listmonk/defaults/main\\.yml$"
+            "managerFilePatterns": [
+                "(^|/)roles/listmonk/defaults/main\\.yml$"
             ],
             "matchStrings": [
-                "listmonk__version:\\s*[\"']?(?<currentValue>[\\d\\.]+)[ \"']?"
+                "listmonk__version:\\s*[\"']?(?<currentValue>[\\d.]+)[\"']?"
             ],
             "datasourceTemplate": "github-releases",
             "depNameTemplate": "knadh/listmonk"
         },
         {
             "customType": "regex",
-            "fileMatch": [
-                "^roles/weeklyosm/defaults/main\\.yml$"
+            "managerFilePatterns": [
+                "(^|/)roles/weeklyosm/defaults/main\\.yml$"
             ],
             "matchStrings": [
-                "weeklyosm__remark42__version:\\s*[\"']?v?(?<currentValue>[\\d\\.]+)[ \"']?"
+                "weeklyosm__remark42__version:\\s*[\"']?v?(?<currentValue>[\\d.]+)[\"']?"
             ],
             "datasourceTemplate": "github-releases",
             "depNameTemplate": "umputun/remark42"
+        },
+        {
+            "customType": "regex",
+            "managerFilePatterns": [
+                "(^|/)roles/osmbc/defaults/main\\.yml$"
+            ],
+            "matchStrings": [
+                "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+[\\w-]+:\\s*[\"']?(?<currentValue>[^\"'\\s]+)[\"']?"
+            ]
         }
     ],
     "packageRules": [
         {
             "matchFileNames": [
-                "roles/mattermost/defaults/main\\.yml",
-                "roles/listmonk/defaults/main\\.yml",
-                "roles/weeklyosm/defaults/main\\.yml"
+                "roles/mattermost/defaults/main.yml",
+                "roles/listmonk/defaults/main.yml",
+                "roles/weeklyosm/defaults/main.yml"
             ],
             "assignees": [
                 "Matthias",
                 "Sven_Fischer"
             ]
+        },
+        {
+            "description": "a new PostgreSQL major needs dump + restore",
+            "matchDepNames": [
+                "docker.io/library/postgres"
+            ],
+            "matchUpdateTypes": [
+                "major"
+            ],
+            "enabled": false
         }
     ]
 }

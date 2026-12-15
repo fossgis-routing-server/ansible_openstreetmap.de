@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+---
+# Debian 13 ships Podman 5.4; the units need 5.0 or newer (Notify=healthy).
+# passt: rootless network (pasta), uidmap: newuidmap/newgidmap,
+# aardvark-dns: name resolution inside the network (the app reaches the
+# database as host osmbc-db; only "Recommends" of podman, so missing on
+# hosts that skip recommends), git: podman build from the git URL, acl:
+# become_user to an unprivileged user (Ansible's temporary files).
+- name: Install Podman and helpers
+  ansible.builtin.apt:
+      name:
+          - podman
+          - passt
+          - aardvark-dns
+          - uidmap
+          - git
+          - acl
+      state: present
+      update_cache: true
