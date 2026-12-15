@@ -1,0 +1,91 @@
+# SPDX-License-Identifier: MIT
+---
+# Generated units can't be enabled; [Install] in the unit starts them at
+# boot. Notify=healthy: this returns once the database answers.
+- name: Start the OSMBC database
+  ansible.builtin.systemd_service:
+      name: osmbc-db.service
+      scope: user
+      state: started
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+
+- name: Check whether the database holds OSMBC's tables
+  ansible.builtin.command: >-
+      podman exec osmbc-db psql -U osmbc -d osmbc -tAc
+      "select to_regclass('public.blog') is not null"
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  register: osmbc_tables
+  changed_when: false
+
+# Moving from the old server: restore the dump first (README "Moving"),
+# then run the role again.
+- name: Stop at an empty database
+  ansible.builtin.fail:
+      msg: >-
+          The database is empty. Moving: restore the old server's dump (see
+          the role README), then run the role again. New instance: set
+          osmbc__init_admin_user.
+  when: osmbc_tables.stdout == "f" and osmbc__init_admin_user | length == 0
+
+# One-off containers with the app image, network, config and secret of
+# the service.
+- name: Remember how OSMBC's tools are run
+  ansible.builtin.set_fact:
+      osmbc_tool: >-
+          podman run --rm --network osmbc --userns keep-id:uid=1000,gid=1000
+          --secret osmbc-db-password,type=env,target=POSTGRES_PASSWORD
+          -v {{ osmbc__config_dir }}:/config:ro
+          localhost/osmbc:{{ osmbc__version }}
+
+- name: Create the tables and the first user (new instance)
+  ansible.builtin.command: >-
+      {{ osmbc_tool }} node import/createdb.js --createTables --createIndex
+      --addUser {{ osmbc__init_admin_user }}
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  when: osmbc_tables.stdout == "f"
+  changed_when: true
+
+# Update: dump before the new version touches the database.
+- name: Back up the database before the update
+  ansible.builtin.systemd_service:
+      name: osmbc-backup.service
+      scope: user
+      state: started
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  when: osmbc_tables.stdout == "t" and osmbc_image_build is changed
+
+# Adds what this version expects and the database lacks (indexes, primary
+# keys, tables); does nothing if all is there. Also needed once after
+# restoring a dump of the old server (it lacks usert's primary key).
+- name: Bring indexes, keys and tables up to date
+  ansible.builtin.command: "{{ osmbc_tool }} node import/createdb.js --updateIndex --verbose"
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  register: osmbc_update_index
+  changed_when: osmbc_update_index.stdout is search('(Add Primary Key|Create Index|Create Table)')
+
+# One-time data changes a release needs (e.g. renamed values); does nothing
+# when they are done already. The script exists from OSMBC 4.15.0 on.
+- name: Run OSMBC's data migrations
+  ansible.builtin.command: "{{ osmbc_tool }} node import/migrate-data.js"
+  become: true
+  become_user: "{{ osmbc__user }}"
+  environment:
+      XDG_RUNTIME_DIR: "/run/user/{{ osmbc_uid }}"
+  register: osmbc_migrate
+  changed_when: osmbc_migrate.stdout is search(':\s*[1-9][0-9]* rows changed')
+  when: osmbc__version is version('4.15.0', '>=')

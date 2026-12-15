@@ -1,0 +1,75 @@
+# SPDX-License-Identifier: MIT
+---
+# Ordinary user on purpose (not system: true): only then useradd adds the
+# /etc/subuid + /etc/subgid ranges rootless Podman needs.
+- name: Create user for OSMBC
+  ansible.builtin.user:
+      name: "{{ osmbc__user }}"
+      home: "{{ osmbc__home }}"
+      create_home: true
+      shell: /usr/sbin/nologin
+
+- name: Read the OSMBC user's uid
+  ansible.builtin.getent:
+      database: passwd
+      key: "{{ osmbc__user }}"
+
+- name: Remember the uid
+  ansible.builtin.set_fact:
+      osmbc_uid: "{{ ansible_facts.getent_passwd[osmbc__user][1] }}"
+
+- name: Check the sub-uid/sub-gid ranges
+  ansible.builtin.command: "grep -q '^{{ osmbc__user }}:' {{ item }}"
+  loop:
+      - /etc/subuid
+      - /etc/subgid
+  changed_when: false
+
+# Linger: the user manager (and with it the containers) runs without a
+# login and starts at boot.
+- name: Enable lingering for the OSMBC user
+  ansible.builtin.command:
+      cmd: "loginctl enable-linger {{ osmbc__user }}"
+      creates: "/var/lib/systemd/linger/{{ osmbc__user }}"
+
+- name: Wait for the user manager
+  ansible.builtin.wait_for:
+      path: "/run/user/{{ osmbc_uid }}/bus"
+      timeout: 30
+
+# config: written by root, readable by the service only (holds secrets)
+- name: Ensure OSMBC config folder exists
+  ansible.builtin.file:
+      path: "{{ osmbc__config_dir }}"
+      state: directory
+      owner: root
+      group: "{{ osmbc__user }}"
+      mode: "0750"
+
+# db is handed to the container's postgres user by Podman (:U)
+- name: Ensure OSMBC data, database and backup folders exist
+  ansible.builtin.file:
+      path: "{{ item }}"
+      state: directory
+      owner: "{{ osmbc__user }}"
+      group: "{{ osmbc__user }}"
+      mode: "0700"
+  loop:
+      - "{{ osmbc__data_dir }}"
+      - "{{ osmbc__db_dir }}"
+      - "{{ osmbc__backup_dir }}"
+
+# Quadlet reads the units of a user from here (written by root, so the
+# user can't change them), the plain timer from the user's own config.
+- name: Ensure the Quadlet and systemd user folders exist
+  ansible.builtin.file:
+      path: "{{ item.path }}"
+      state: directory
+      owner: "{{ item.owner }}"
+      group: "{{ item.owner }}"
+      mode: "0755"
+  loop:
+      - { path: "/etc/containers/systemd/users/{{ osmbc_uid }}", owner: root }
+      - { path: "{{ osmbc__home }}/.config", owner: "{{ osmbc__user }}" }
+      - { path: "{{ osmbc__home }}/.config/systemd", owner: "{{ osmbc__user }}" }
+      - { path: "{{ osmbc__home }}/.config/systemd/user", owner: "{{ osmbc__user }}" }

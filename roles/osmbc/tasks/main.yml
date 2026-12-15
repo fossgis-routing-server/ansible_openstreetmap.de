@@ -1,12 +1,32 @@
 # SPDX-License-Identifier: MIT
-# DRAFT for the FOSSGIS Ansible repository - untested, see README.md
+# DRAFT for the FOSSGIS Ansible repository - see README.md
 ---
-- name: Install Node.js
-  include_tasks: nodejs.yml
+- name: Install Podman
+  ansible.builtin.include_tasks: podman.yml
   tags: osmbc
 
-- name: Install OSMBC
-  include_tasks: install.yml
+- name: Set up the OSMBC user and folders
+  ansible.builtin.include_tasks: user.yml
+  tags: osmbc
+
+- name: Write the OSMBC configuration
+  ansible.builtin.include_tasks: config.yml
+  tags: osmbc
+
+- name: Build the OSMBC image
+  ansible.builtin.include_tasks: image.yml
+  tags: osmbc
+
+- name: Deploy the Quadlet units
+  ansible.builtin.include_tasks: quadlets.yml
+  tags: osmbc
+
+- name: Prepare the database (first installation, update)
+  ansible.builtin.include_tasks: database.yml
+  tags: osmbc
+
+- name: Start OSMBC and the backup timer
+  ansible.builtin.include_tasks: start.yml
   tags: osmbc
 
 - name: Set up nginx site for OSMBC
@@ -14,8 +34,4 @@
       site: "{{ osmbc__nginx_site }}"
       src: osmbc_nginx.conf.j2
   notify: reload nginx
-  tags: osmbc
-
-- name: Set up backup routine for OSMBC
-  include_tasks: backup.yml
   tags: osmbc
