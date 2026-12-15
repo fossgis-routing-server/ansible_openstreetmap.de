@@ -74,6 +74,11 @@
   tags: mattermost
   roles:
     - role: "mattermost"
+- hosts: osmbc
+  become: yes
+  tags: osmbc
+  roles:
+    - role: "osmbc"
 - hosts: weeklyosm
   become: yes
   tags: weeklyosm
