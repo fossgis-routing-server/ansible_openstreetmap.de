@@ -22,6 +22,7 @@ weeklyosm__remark42__admin_map:
     Strubbl: "openstreetmap_f9fed4b96f1ad399793a6c534d8e67384eae11a2"
     weeklyOSM: "openstreetmap_50f8ffe1f3250720ff5ac288812a88d4c1690fb1"
     derFred: "openstreetmap_79fb8d5723f09fb9ae96ed626a421a84a51ba437"
+    rphyrin: "openstreetmap_15daad1584c884f73496447b2ecab170c680a436"
 weeklyosm__remark42__admin_id: "{{ weeklyosm__remark42__admin_map.values() | join(',') }}"
 # manually reroute commenters thumbs, as remark42 oauth2 plugin does not support the nested user.json from osm
 weeklyosm__remark42__thumbnail_map:
