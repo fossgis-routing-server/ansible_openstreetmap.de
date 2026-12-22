@@ -17,6 +17,9 @@ overpass__dispatcher_space: 25GB
 
 overpass__is_clone_origin: false
 
+overpass__trusted_proxies:
+  - hobo.openstreetmap.de
+
 # Number of fcgiwrap processes, i.e. how many API requests can be processed in parallel.
 overpass__fcgiwrap_workers: 80
 
