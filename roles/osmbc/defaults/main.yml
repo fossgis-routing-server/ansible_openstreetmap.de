@@ -6,7 +6,7 @@
 # number, no "v"); every tag has a GitHub Release. The image is built from
 # this tag on the server, no registry involved.
 # renovate: datasource=github-releases depName=TheFive/osmbc
-osmbc__version: "4.14.0"
+osmbc__version: "4.16.0"
 osmbc__repo: "https://github.com/TheFive/osmbc.git"
 
 # PostgreSQL image of the database and backup container. Renovate may raise
@@ -29,7 +29,7 @@ osmbc__data_dir: "{{ osmbc__home }}/data"
 osmbc__db_dir: "{{ osmbc__home }}/db"
 # daily dumps; this folder and osmbc__config_dir are what the server
 # backup has to pick up
-osmbc__backup_dir: "/var/backups/osmbc"
+osmbc__backup_dir: "/srv/osmbc/backup"
 osmbc__backup_keep_days: 14
 # 02:30, half an hour after the mattermost backup
 osmbc__backup_time: "*-*-* 02:30:00"
